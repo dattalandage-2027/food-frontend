@@ -1,0 +1,33 @@
+import type { CheckoutDetails, MenuItem, ReservationDetails, Restaurant } from "./types";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...init?.headers }
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error ?? "Something went wrong");
+  return body.data;
+}
+
+export const api = {
+  restaurants: () => request<Restaurant[]>("/api/restaurants"),
+  menu: (restaurantId: string) => request<MenuItem[]>(`/api/restaurants/${restaurantId}/menu`),
+  dineoutRestaurants: () => request<Restaurant[]>("/api/dineout/restaurants"),
+  reserve: (details: ReservationDetails) =>
+    request<{ id: string; status: string }>("/api/dineout/reservations", { method: "POST", body: JSON.stringify(details) }),
+  checkout: async (details: CheckoutDetails, items: Array<{ menuItemId: string; quantity: number }>) => {
+    const order = await request<{ id: string; total: number }>("/api/orders", {
+      method: "POST",
+      body: JSON.stringify({ ...details, items })
+    });
+    const payment = await request<{ id: string; status: string }>("/api/payments", {
+      method: "POST",
+      body: JSON.stringify({ orderId: order.id })
+    });
+    await request(`/api/payments/${payment.id}/confirm`, { method: "POST" });
+    return { orderId: order.id, total: order.total };
+  }
+};
