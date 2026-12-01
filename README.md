@@ -49,6 +49,32 @@ The frontend defaults to `http://localhost:3000` for its API. Set `VITE_API_URL`
 
 ```bash
 bun run typecheck
-bun test
+bun run test
 bun run build
 ```
+
+## Docker image
+
+`Dockerfile` is a simple single-stage learning example. It builds React and serves
+the result with Vite preview on port 4173.
+
+```bash
+docker build --tag food-frontend:local .
+docker run --rm --publish 4173:4173 food-frontend:local
+```
+
+The production-style example builds with Bun and copies only `dist` into an
+unprivileged Nginx runtime:
+
+```bash
+docker build \
+  --file Dockerfile.multistage \
+  --tag food-frontend:multistage \
+  .
+
+docker run --rm --publish 8080:8080 food-frontend:multistage
+```
+
+The container build uses same-origin API paths. In deployment, Ingress or a reverse
+proxy routes `/api` to the backend. Vite variables are compiled into public browser
+JavaScript, so they must never contain secrets.

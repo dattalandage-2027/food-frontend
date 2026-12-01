@@ -1,6 +1,8 @@
 import type { CheckoutDetails, MenuItem, ReservationDetails, Restaurant } from "./types";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3000";
+// Local development uses VITE_API_URL from .env. Container deployments can use
+// the same hostname and route /api to the backend through Ingress/reverse proxy.
+const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {

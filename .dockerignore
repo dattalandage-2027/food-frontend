@@ -1,0 +1,29 @@
+.git
+.gitignore
+
+node_modules
+dist
+coverage
+*.tsbuildinfo
+
+# Vite environment files can contain local configuration and are not required;
+# the public API URL is passed explicitly as a build argument.
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
+.idea
+.vscode
+*.swp
+
+Jenkinsfile
+README.md
+src/**/*.test.ts
+src/**/*.test.tsx
+src/test
+
+Dockerfile*
+compose*.yml
+docker-compose*.yml
