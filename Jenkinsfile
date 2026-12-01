@@ -21,6 +21,12 @@ pipeline {
   stages {
     stage('Checkout') {
       steps {
+        sh '''
+          docker run --rm --user root \
+            --volume "$WORKSPACE:/workspace" \
+            alpine:3.22 \
+            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/*.tsbuildinfo'
+        '''
         deleteDir()
         checkout scm
         script {
