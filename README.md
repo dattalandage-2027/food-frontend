@@ -1,4 +1,4 @@
-# Food Frontend
+# Food FrontendS
 
 Frontend application for the food platform.
 
