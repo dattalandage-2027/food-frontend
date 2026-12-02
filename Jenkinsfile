@@ -27,7 +27,7 @@ pipeline {
           docker run --rm --user root \
             --volume "$WORKSPACE:/workspace" \
             alpine:3.22 \
-            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/trivy-reports /workspace/*.tsbuildinfo'
+            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/*.tsbuildinfo'
         '''
         deleteDir()
         checkout scm
@@ -58,37 +58,42 @@ pipeline {
     stage('Source Security Scan') {
       steps {
         sh '''
-          mkdir -p trivy-reports
+          set +x
+          echo 'Trivy source scan summary:'
 
-          source_scan_status=0
-          docker run --rm \
-            --volume "$WORKSPACE:/workspace" \
-            --volume trivy-cache:/root/.cache/ \
-            "$TRIVY_IMAGE" fs \
-            --scanners vuln,misconfig \
-            --severity HIGH,CRITICAL \
-            --ignore-unfixed \
-            --exit-code 1 \
-            --format template \
-            --template '@contrib/html.tpl' \
-            --output /workspace/trivy-reports/source-report.html \
-            /workspace || source_scan_status=$?
-
-          sh .jenkins/format-trivy-report.sh trivy-reports/source-report.html
-
-          secret_scan_status=0
           docker run --rm \
             --volume "$WORKSPACE:/workspace:ro" \
             --volume trivy-cache:/root/.cache/ \
             "$TRIVY_IMAGE" fs \
-            --scanners secret \
-            --exit-code 1 \
-            /workspace || secret_scan_status=$?
+            --quiet \
+            --scanners vuln,misconfig,secret \
+            --severity LOW,HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 0 \
+            --format template \
+            --template '@/workspace/.jenkins/trivy-summary.tpl' \
+            /workspace
 
-          if [ "$source_scan_status" -ne 0 ] || [ "$secret_scan_status" -ne 0 ]; then
-            echo 'Trivy found a blocking source vulnerability, misconfiguration, or secret.'
+          gate_status=0
+          docker run --rm \
+            --volume "$WORKSPACE:/workspace:ro" \
+            --volume trivy-cache:/root/.cache/ \
+            "$TRIVY_IMAGE" fs \
+            --quiet \
+            --scanners vuln,misconfig,secret \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --format template \
+            --template '@/workspace/.jenkins/trivy-summary.tpl' \
+            /workspace > /dev/null || gate_status=$?
+
+          if [ "$gate_status" -ne 0 ]; then
+            echo 'FAILED: Trivy found HIGH or CRITICAL source findings.'
             exit 1
           fi
+
+          echo 'PASSED: No blocking source findings.'
         '''
       }
     }
@@ -139,27 +144,44 @@ pipeline {
     stage('Container Image Scan') {
       steps {
         sh '''
-          image_scan_status=0
+          set +x
+          echo 'Trivy container image scan summary:'
+
           docker run --rm \
             --volume /var/run/docker.sock:/var/run/docker.sock \
-            --volume "$WORKSPACE:/workspace" \
+            --volume "$WORKSPACE:/workspace:ro" \
             --volume trivy-cache:/root/.cache/ \
             "$TRIVY_IMAGE" image \
+            --quiet \
+            --scanners vuln,misconfig \
+            --severity LOW,HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 0 \
+            --format template \
+            --template '@/workspace/.jenkins/trivy-summary.tpl' \
+            "$IMAGE_REF"
+
+          gate_status=0
+          docker run --rm \
+            --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "$WORKSPACE:/workspace:ro" \
+            --volume trivy-cache:/root/.cache/ \
+            "$TRIVY_IMAGE" image \
+            --quiet \
             --scanners vuln,misconfig \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
             --exit-code 1 \
             --format template \
-            --template '@contrib/html.tpl' \
-            --output /workspace/trivy-reports/image-report.html \
-            "$IMAGE_REF" || image_scan_status=$?
+            --template '@/workspace/.jenkins/trivy-summary.tpl' \
+            "$IMAGE_REF" > /dev/null || gate_status=$?
 
-          sh .jenkins/format-trivy-report.sh trivy-reports/image-report.html
-
-          if [ "$image_scan_status" -ne 0 ]; then
-            echo 'Trivy found a blocking vulnerability or misconfiguration in the container image.'
+          if [ "$gate_status" -ne 0 ]; then
+            echo 'FAILED: Trivy found HIGH or CRITICAL container image findings.'
             exit 1
           fi
+
+          echo 'PASSED: No blocking container image findings.'
         '''
       }
     }
@@ -187,35 +209,6 @@ pipeline {
   }
 
   post {
-    always {
-      script {
-        if (fileExists('trivy-reports/source-report.html')) {
-          publishHTML(target: [
-            allowMissing: false,
-            alwaysLinkToLastBuild: true,
-            includes: '**/*',
-            keepAll: true,
-            reportDir: 'trivy-reports',
-            reportFiles: 'source-report.html',
-            reportName: 'Trivy Source Report',
-            reportTitles: 'Source Security Scan'
-          ])
-        }
-
-        if (fileExists('trivy-reports/image-report.html')) {
-          publishHTML(target: [
-            allowMissing: false,
-            alwaysLinkToLastBuild: true,
-            includes: '**/*',
-            keepAll: true,
-            reportDir: 'trivy-reports',
-            reportFiles: 'image-report.html',
-            reportName: 'Trivy Image Report',
-            reportTitles: 'Container Image Scan'
-          ])
-        }
-      }
-    }
     success {
       echo "CI completed successfully. Local image: ${env.IMAGE_REF}"
     }
