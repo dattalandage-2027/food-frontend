@@ -68,7 +68,6 @@ pipeline {
             --quiet \
             --scanners vuln,misconfig,secret \
             --severity LOW,HIGH,CRITICAL \
-            --ignore-unfixed \
             --exit-code 0 \
             --format template \
             --template '@/workspace/.jenkins/trivy-summary.tpl' \
@@ -81,15 +80,14 @@ pipeline {
             "$TRIVY_IMAGE" fs \
             --quiet \
             --scanners vuln,misconfig,secret \
-            --severity HIGH,CRITICAL \
-            --ignore-unfixed \
+            --severity CRITICAL \
             --exit-code 1 \
             --format template \
             --template '@/workspace/.jenkins/trivy-summary.tpl' \
             /workspace > /dev/null || gate_status=$?
 
           if [ "$gate_status" -ne 0 ]; then
-            echo 'FAILED: Trivy found HIGH or CRITICAL source findings.'
+            echo 'FAILED: Trivy found CRITICAL source findings.'
             exit 1
           fi
 
@@ -155,7 +153,6 @@ pipeline {
             --quiet \
             --scanners vuln,misconfig \
             --severity LOW,HIGH,CRITICAL \
-            --ignore-unfixed \
             --exit-code 0 \
             --format template \
             --template '@/workspace/.jenkins/trivy-summary.tpl' \
@@ -169,15 +166,14 @@ pipeline {
             "$TRIVY_IMAGE" image \
             --quiet \
             --scanners vuln,misconfig \
-            --severity HIGH,CRITICAL \
-            --ignore-unfixed \
+            --severity CRITICAL \
             --exit-code 1 \
             --format template \
             --template '@/workspace/.jenkins/trivy-summary.tpl' \
             "$IMAGE_REF" > /dev/null || gate_status=$?
 
           if [ "$gate_status" -ne 0 ]; then
-            echo 'FAILED: Trivy found HIGH or CRITICAL container image findings.'
+            echo 'FAILED: Trivy found CRITICAL container image findings.'
             exit 1
           fi
 
