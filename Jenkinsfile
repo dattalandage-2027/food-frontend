@@ -74,6 +74,8 @@ pipeline {
             --output /workspace/trivy-reports/source-report.html \
             /workspace || source_scan_status=$?
 
+          sh .jenkins/format-trivy-report.sh trivy-reports/source-report.html
+
           secret_scan_status=0
           docker run --rm \
             --volume "$WORKSPACE:/workspace:ro" \
@@ -152,6 +154,8 @@ pipeline {
             --output /workspace/trivy-reports/image-report.html \
             "$IMAGE_REF" || image_scan_status=$?
 
+          sh .jenkins/format-trivy-report.sh trivy-reports/image-report.html
+
           if [ "$image_scan_status" -ne 0 ]; then
             echo 'Trivy found a blocking vulnerability or misconfiguration in the container image.'
             exit 1
@@ -184,22 +188,33 @@ pipeline {
 
   post {
     always {
-      publishHTML(target: [
-        allowMissing: true,
-        alwaysLinkToLastBuild: true,
-        keepAll: true,
-        reportDir: 'trivy-reports',
-        reportFiles: 'source-report.html',
-        reportName: 'Trivy Source Report'
-      ])
-      publishHTML(target: [
-        allowMissing: true,
-        alwaysLinkToLastBuild: true,
-        keepAll: true,
-        reportDir: 'trivy-reports',
-        reportFiles: 'image-report.html',
-        reportName: 'Trivy Image Report'
-      ])
+      script {
+        if (fileExists('trivy-reports/source-report.html')) {
+          publishHTML(target: [
+            allowMissing: false,
+            alwaysLinkToLastBuild: true,
+            includes: '**/*',
+            keepAll: true,
+            reportDir: 'trivy-reports',
+            reportFiles: 'source-report.html',
+            reportName: 'Trivy Source Report',
+            reportTitles: 'Source Security Scan'
+          ])
+        }
+
+        if (fileExists('trivy-reports/image-report.html')) {
+          publishHTML(target: [
+            allowMissing: false,
+            alwaysLinkToLastBuild: true,
+            includes: '**/*',
+            keepAll: true,
+            reportDir: 'trivy-reports',
+            reportFiles: 'image-report.html',
+            reportName: 'Trivy Image Report',
+            reportTitles: 'Container Image Scan'
+          ])
+        }
+      }
     }
     success {
       echo "CI completed successfully. Local image: ${env.IMAGE_REF}"

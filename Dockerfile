@@ -22,5 +22,8 @@ RUN bun run build
 # EXPOSE documents Vite preview port 4173.
 EXPOSE 4173
 
+# USER prevents the application from running as root.
+USER bun
+
 # CMD serves the built dist folder with Vite preview.
 CMD ["bunx", "vite", "preview", "--host", "0.0.0.0", "--port", "4173"]
