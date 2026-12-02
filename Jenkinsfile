@@ -17,6 +17,7 @@ pipeline {
 
   environment {
     IMAGE_NAME = 'food-frontend'
+    TRIVY_IMAGE = 'aquasec/trivy:0.77.0'
   }
 
   stages {
@@ -26,7 +27,7 @@ pipeline {
           docker run --rm --user root \
             --volume "$WORKSPACE:/workspace" \
             alpine:3.22 \
-            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/*.tsbuildinfo'
+            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/trivy-reports /workspace/*.tsbuildinfo'
         '''
         deleteDir()
         checkout scm
@@ -51,6 +52,42 @@ pipeline {
           env.IMAGE_REF = "${env.IMAGE_NAME}:${env.IMAGE_TAG}"
           currentBuild.description = env.IMAGE_REF
         }
+      }
+    }
+
+    stage('Source Security Scan') {
+      steps {
+        sh '''
+          mkdir -p trivy-reports
+
+          source_scan_status=0
+          docker run --rm \
+            --volume "$WORKSPACE:/workspace" \
+            --volume trivy-cache:/root/.cache/ \
+            "$TRIVY_IMAGE" fs \
+            --scanners vuln,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --format template \
+            --template '@contrib/html.tpl' \
+            --output /workspace/trivy-reports/source-report.html \
+            /workspace || source_scan_status=$?
+
+          secret_scan_status=0
+          docker run --rm \
+            --volume "$WORKSPACE:/workspace:ro" \
+            --volume trivy-cache:/root/.cache/ \
+            "$TRIVY_IMAGE" fs \
+            --scanners secret \
+            --exit-code 1 \
+            /workspace || secret_scan_status=$?
+
+          if [ "$source_scan_status" -ne 0 ] || [ "$secret_scan_status" -ne 0 ]; then
+            echo 'Trivy found a blocking source vulnerability, misconfiguration, or secret.'
+            exit 1
+          fi
+        '''
       }
     }
 
@@ -97,6 +134,32 @@ pipeline {
       }
     }
 
+    stage('Container Image Scan') {
+      steps {
+        sh '''
+          image_scan_status=0
+          docker run --rm \
+            --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "$WORKSPACE:/workspace" \
+            --volume trivy-cache:/root/.cache/ \
+            "$TRIVY_IMAGE" image \
+            --scanners vuln,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --format template \
+            --template '@contrib/html.tpl' \
+            --output /workspace/trivy-reports/image-report.html \
+            "$IMAGE_REF" || image_scan_status=$?
+
+          if [ "$image_scan_status" -ne 0 ]; then
+            echo 'Trivy found a blocking vulnerability or misconfiguration in the container image.'
+            exit 1
+          fi
+        '''
+      }
+    }
+
     stage('Docker Retention') {
       steps {
         sh '''
@@ -120,6 +183,24 @@ pipeline {
   }
 
   post {
+    always {
+      publishHTML(target: [
+        allowMissing: true,
+        alwaysLinkToLastBuild: true,
+        keepAll: true,
+        reportDir: 'trivy-reports',
+        reportFiles: 'source-report.html',
+        reportName: 'Trivy Source Report'
+      ])
+      publishHTML(target: [
+        allowMissing: true,
+        alwaysLinkToLastBuild: true,
+        keepAll: true,
+        reportDir: 'trivy-reports',
+        reportFiles: 'image-report.html',
+        reportName: 'Trivy Image Report'
+      ])
+    }
     success {
       echo "CI completed successfully. Local image: ${env.IMAGE_REF}"
     }
