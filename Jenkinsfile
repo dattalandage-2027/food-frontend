@@ -27,7 +27,7 @@ pipeline {
           docker run --rm --user root \
             --volume "$WORKSPACE:/workspace" \
             alpine:3.22 \
-            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/*.tsbuildinfo'
+            sh -c 'rm -rf /workspace/node_modules /workspace/coverage /workspace/dist /workspace/.scannerwork /workspace/*.tsbuildinfo'
         '''
         deleteDir()
         checkout scm
@@ -121,6 +121,34 @@ pipeline {
           steps {
             sh 'bun run typecheck'
           }
+        }
+      }
+    }
+
+    stage('SonarQube Analysis') {
+      steps {
+        withSonarQubeEnv('local-sonarqube') {
+          sh '''
+            set +x
+            docker run --rm \
+              --user "$(id -u):$(id -g)" \
+              --volume "$WORKSPACE:/usr/src" \
+              --workdir /usr/src \
+              --env SONAR_HOST_URL="$SONAR_HOST_URL" \
+              --env SONAR_TOKEN="$SONAR_AUTH_TOKEN" \
+              --env SONAR_USER_HOME=/tmp/.sonar \
+              --env SCANNER_WORKDIR_PATH=/usr/src/.scannerwork \
+              sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0 \
+              -Dsonar.projectVersion="$BUILD_NUMBER"
+          '''
+        }
+      }
+    }
+
+    stage('SonarQube Quality Gate') {
+      steps {
+        timeout(time: 10, unit: 'MINUTES') {
+          waitForQualityGate abortPipeline: true
         }
       }
     }
