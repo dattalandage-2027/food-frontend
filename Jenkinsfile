@@ -9,6 +9,7 @@ pipeline {
 
   options {
     timestamps()
+    timeout(time: 30, unit: 'MINUTES')
     disableConcurrentBuilds()
     skipDefaultCheckout(true)
     buildDiscarder(logRotator(numToKeepStr: '20'))
@@ -30,8 +31,17 @@ pipeline {
         deleteDir()
         checkout scm
         script {
-          if (env.GIT_BRANCH && env.GIT_BRANCH != 'origin/dev' && env.GIT_BRANCH != 'dev') {
-            error("This CI job accepts only the dev branch. Received: ${env.GIT_BRANCH}")
+          def checkedOutCommit = sh(
+            script: 'git rev-parse HEAD',
+            returnStdout: true
+          ).trim()
+          def devCommit = sh(
+            script: 'git rev-parse --verify refs/remotes/origin/dev',
+            returnStdout: true
+          ).trim()
+
+          if (checkedOutCommit != devCommit) {
+            error('This CI job accepts only the latest commit from the dev branch.')
           }
 
           env.IMAGE_TAG = sh(
@@ -44,7 +54,7 @@ pipeline {
       }
     }
 
-    stage('Install Dependencies') {
+    stage('Validate Application') {
       agent {
         docker {
           image 'oven/bun:1.4.4'
@@ -52,53 +62,23 @@ pipeline {
           reuseNode true
         }
       }
-      steps {
-        sh 'bun install --frozen-lockfile'
-      }
-    }
+      stages {
+        stage('Install Dependencies') {
+          steps {
+            sh 'bun install --frozen-lockfile'
+          }
+        }
 
-    stage('Unit Tests') {
-      agent {
-        docker {
-          image 'oven/bun:1.4.4'
-          args '--user root --env HOME=/tmp'
-          reuseNode true
+        stage('Unit Tests') {
+          steps {
+            sh 'bun run test:ci'
+          }
         }
-      }
-      steps {
-        sh 'bun run test:ci'
-      }
-    }
 
-    stage('Type Check') {
-      agent {
-        docker {
-          image 'oven/bun:1.4.4'
-          args '--user root --env HOME=/tmp'
-          reuseNode true
-        }
-      }
-      steps {
-        sh 'bun run typecheck'
-      }
-    }
-
-    stage('Build Application') {
-      agent {
-        docker {
-          image 'oven/bun:1.4.4'
-          args '--user root --env HOME=/tmp'
-          reuseNode true
-        }
-      }
-      steps {
-        withCredentials([file(credentialsId: 'food-frontend-env', variable: 'FRONTEND_ENV_FILE')]) {
-          sh '''
-            set -a
-            . "$FRONTEND_ENV_FILE"
-            set +a
-            bun run build
-          '''
+        stage('Type Check') {
+          steps {
+            sh 'bun run typecheck'
+          }
         }
       }
     }
@@ -114,6 +94,26 @@ pipeline {
               .
           '''
         }
+      }
+    }
+
+    stage('Docker Retention') {
+      steps {
+        sh '''
+          old_images="$(
+            docker image ls \
+              --filter "reference=${IMAGE_NAME}:*" \
+              --format '{{.Repository}}:{{.Tag}}' | \
+            awk -v current="$IMAGE_REF" '$0 != current { count++; if (count > 4) print }'
+          )"
+
+          if [ -n "$old_images" ]; then
+            printf '%s\n' "$old_images" | xargs -r docker image rm || true
+          fi
+
+          docker image prune --force --filter 'until=168h'
+          docker builder prune --force --filter 'until=168h'
+        '''
       }
     }
 
