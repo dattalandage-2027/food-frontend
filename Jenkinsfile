@@ -18,6 +18,8 @@ pipeline {
   environment {
     IMAGE_NAME = 'food-frontend'
     TRIVY_IMAGE = 'aquasec/trivy:0.77.0'
+    ECR_REGISTRY = '751605535878.dkr.ecr.ap-south-1.amazonaws.com'
+    ECR_IMAGE = '751605535878.dkr.ecr.ap-south-1.amazonaws.com/hipal:frontend-latest'
   }
 
   stages {
@@ -210,6 +212,22 @@ pipeline {
       }
     }
 
+    stage('Push to ECR') {
+      steps {
+        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-ecr-push']]) {
+          sh '''
+            set -eu
+            trap 'docker logout "$ECR_REGISTRY" >/dev/null 2>&1 || true' EXIT
+            aws ecr get-login-password --region ap-south-1 | \
+              docker login --username AWS --password-stdin "$ECR_REGISTRY"
+            docker tag "$IMAGE_REF" "$ECR_IMAGE"
+            docker push "$ECR_IMAGE"
+            echo "Pushed $ECR_IMAGE"
+          '''
+        }
+      }
+    }
+
     stage('Docker Retention') {
       steps {
         sh '''
@@ -234,7 +252,7 @@ pipeline {
 
   post {
     success {
-      echo "CI completed successfully. Local image: ${env.IMAGE_REF}"
+      echo "CI completed successfully. ECR image: ${env.ECR_IMAGE}"
     }
   }
 }
