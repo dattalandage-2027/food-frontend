@@ -19,7 +19,7 @@ pipeline {
     IMAGE_NAME = 'food-frontend'
     TRIVY_IMAGE = 'aquasec/trivy:0.77.0'
     ECR_REGISTRY = '751605535878.dkr.ecr.ap-south-1.amazonaws.com'
-    ECR_IMAGE = '751605535878.dkr.ecr.ap-south-1.amazonaws.com/hipal:frontend-latest'
+    GITOPS_REPO = 'https://github.com/dattalandage-2027/k8s-gitops.git'
   }
 
   stages {
@@ -52,6 +52,7 @@ pipeline {
             returnStdout: true
           ).trim()
           env.IMAGE_REF = "${env.IMAGE_NAME}:${env.IMAGE_TAG}"
+          env.ECR_IMAGE = "${env.ECR_REGISTRY}/hipal:frontend-${checkedOutCommit}"
           currentBuild.description = env.IMAGE_REF
         }
       }
@@ -223,6 +224,62 @@ pipeline {
             docker tag "$IMAGE_REF" "$ECR_IMAGE"
             docker push "$ECR_IMAGE"
             echo "Pushed $ECR_IMAGE"
+          '''
+        }
+      }
+    }
+
+    stage('Update GitOps Image') {
+      steps {
+        withCredentials([string(credentialsId: 'gitops-github-push', variable: 'GITOPS_GITHUB_TOKEN')]) {
+          sh '''
+            set +x
+            set -eu
+            GITOPS_TMP="$(mktemp -d)"
+            trap 'rm -rf "$GITOPS_TMP"' EXIT
+
+            cat > "$GITOPS_TMP/askpass" <<'EOF'
+#!/bin/sh
+case "$1" in
+  *Username*) printf '%s\\n' 'x-access-token' ;;
+  *Password*) printf '%s\\n' "$GITOPS_GITHUB_TOKEN" ;;
+esac
+EOF
+            chmod 700 "$GITOPS_TMP/askpass"
+            export GIT_ASKPASS="$GITOPS_TMP/askpass" GIT_TERMINAL_PROMPT=0
+
+            git clone --quiet --branch main --single-branch "$GITOPS_REPO" "$GITOPS_TMP/repo"
+            git -C "$GITOPS_TMP/repo" config user.name 'Jenkins CI'
+            git -C "$GITOPS_TMP/repo" config user.email 'jenkins-ci@users.noreply.github.com'
+
+            updated=0
+            for attempt in 1 2 3; do
+              git -C "$GITOPS_TMP/repo" fetch --quiet origin main
+              git -C "$GITOPS_TMP/repo" checkout -q -B main origin/main
+              manifest="$GITOPS_TMP/repo/base/client-deployments.yaml"
+              grep -Fq "image: ${ECR_REGISTRY}/hipal:frontend-" "$manifest" || {
+                echo 'Frontend image line missing from GitOps manifest.'
+                exit 1
+              }
+              sed -i "s|image: ${ECR_REGISTRY}/hipal:frontend-[^ ]*|image: ${ECR_IMAGE}|" "$manifest"
+              grep -Fq "image: ${ECR_IMAGE}" "$manifest"
+
+              if git -C "$GITOPS_TMP/repo" diff --quiet -- base/client-deployments.yaml; then
+                echo 'GitOps already points to this frontend image.'
+                updated=1
+                break
+              fi
+
+              git -C "$GITOPS_TMP/repo" add base/client-deployments.yaml
+              git -C "$GITOPS_TMP/repo" commit -q -m "Deploy frontend ${IMAGE_TAG}"
+              if git -C "$GITOPS_TMP/repo" push --quiet origin HEAD:main; then
+                echo "GitOps updated to ${ECR_IMAGE}"
+                updated=1
+                break
+              fi
+              echo "GitOps push conflicted; retrying (${attempt}/3)."
+            done
+            test "$updated" -eq 1
           '''
         }
       }
