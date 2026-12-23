@@ -141,7 +141,7 @@ export function App() {
             <input id="contact-name" required minLength={2} maxLength={100} value={contact.name} onChange={(event) => setContact({ ...contact, name: event.target.value })} />
             <label htmlFor="contact-email">Email</label>
             <input id="contact-email" required type="email" maxLength={254} value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} />
-            <button className="primary-button" disabled={contactSubmitting}>{contactSubmitting ? "Saving…" : "Submit"}</button>
+            <button type="submit" className="primary-button" disabled={contactSubmitting}>{contactSubmitting ? "Saving…" : "Submit"}</button>
             {contactMessage && <p className="contact-message" role="status">{contactMessage}</p>}
           </form>
         </section>
