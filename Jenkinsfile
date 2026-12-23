@@ -162,6 +162,7 @@ pipeline {
           sh '''
             DOCKER_BUILDKIT=1 docker build \
               --secret id=frontend_env,src="$FRONTEND_ENV_FILE" \
+              --build-arg VITE_API_URL=https://api.tempa.space \
               --file Dockerfile.multistage \
               --tag "$IMAGE_REF" \
               .

@@ -30,6 +30,11 @@ export type CheckoutDetails = {
   address: string;
 };
 
+export type ContactDetails = {
+  name: string;
+  email: string;
+};
+
 export type ReservationDetails = {
   restaurantId: string;
   name: string;

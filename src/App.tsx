@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowRight, CalendarDays, Check, ChevronRight, Clock3, MapPin, Minus, Plus, Search, ShoppingBag, Star, UtensilsCrossed, X } from "lucide-react";
 import { api } from "./api";
-import type { CartItem, CheckoutDetails, MenuItem, ReservationDetails, Restaurant } from "./types";
+import type { CartItem, CheckoutDetails, ContactDetails, MenuItem, ReservationDetails, Restaurant } from "./types";
 
 type Mode = "delivery" | "dineout";
 
@@ -18,6 +18,9 @@ export function App() {
   const [message, setMessage] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [reservationFor, setReservationFor] = useState<Restaurant | null>(null);
+  const [contact, setContact] = useState<ContactDetails>({ name: "", email: "" });
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactMessage, setContactMessage] = useState("");
 
   useEffect(() => {
     setLoading(true);
@@ -55,6 +58,21 @@ export function App() {
 
   function changeQuantity(id: string, delta: number) {
     setCart((current) => current.map((item) => item.id === id ? { ...item, quantity: item.quantity + delta } : item).filter((item) => item.quantity > 0));
+  }
+
+  async function submitContact(event: FormEvent) {
+    event.preventDefault();
+    setContactSubmitting(true);
+    setContactMessage("");
+    try {
+      await api.submitContact(contact);
+      setContact({ name: "", email: "" });
+      setContactMessage("Thanks! Your details were saved.");
+    } catch (error) {
+      setContactMessage(error instanceof Error ? error.message : "Could not save your details.");
+    } finally {
+      setContactSubmitting(false);
+    }
   }
 
   return (
@@ -114,6 +132,18 @@ export function App() {
 
         <section className="dineout-banner">
           <div><p className="eyebrow">PLATEFUL DINEOUT</p><h2>Plans taste better<br />with <em>30% off.</em></h2><p>Book a table, enjoy your meal, and pay at the restaurant. Simple.</p><button onClick={() => setMode("dineout")}>Find a table <ArrowRight size={17} /></button></div>
+        </section>
+
+        <section className="contact-section" id="contact">
+          <div><p className="eyebrow">STAY IN TOUCH</p><h2>Leave your details.</h2><p>Share your name and email with Plateful.</p></div>
+          <form onSubmit={submitContact}>
+            <label htmlFor="contact-name">Name</label>
+            <input id="contact-name" required minLength={2} maxLength={100} value={contact.name} onChange={(event) => setContact({ ...contact, name: event.target.value })} />
+            <label htmlFor="contact-email">Email</label>
+            <input id="contact-email" required type="email" maxLength={254} value={contact.email} onChange={(event) => setContact({ ...contact, email: event.target.value })} />
+            <button className="primary-button" disabled={contactSubmitting}>{contactSubmitting ? "Saving…" : "Submit"}</button>
+            {contactMessage && <p className="contact-message" role="status">{contactMessage}</p>}
+          </form>
         </section>
       </main>
 

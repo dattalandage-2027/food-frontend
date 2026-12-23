@@ -1,4 +1,4 @@
-import type { CheckoutDetails, MenuItem, ReservationDetails, Restaurant } from "./types";
+import type { CheckoutDetails, ContactDetails, MenuItem, ReservationDetails, Restaurant } from "./types";
 
 // Local development uses VITE_API_URL from .env. Container deployments can use
 // the same hostname and route /api to the backend through Ingress/reverse proxy.
@@ -18,6 +18,8 @@ export const api = {
   restaurants: () => request<Restaurant[]>("/api/restaurants"),
   menu: (restaurantId: string) => request<MenuItem[]>(`/api/restaurants/${restaurantId}/menu`),
   dineoutRestaurants: () => request<Restaurant[]>("/api/dineout/restaurants"),
+  submitContact: (details: ContactDetails) =>
+    request<{ id: string }>("/api/contacts", { method: "POST", body: JSON.stringify(details) }),
   reserve: (details: ReservationDetails) =>
     request<{ id: string; status: string }>("/api/dineout/reservations", { method: "POST", body: JSON.stringify(details) }),
   checkout: async (details: CheckoutDetails, items: Array<{ menuItemId: string; quantity: number }>) => {

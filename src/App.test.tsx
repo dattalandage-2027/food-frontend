@@ -38,4 +38,22 @@ describe("Plateful app", () => {
     await waitFor(() => expect(screen.getByText("Make a night of it")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /reserve a table/i })).toBeInTheDocument();
   });
+
+  test("submits name and email through the contact API", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [restaurant] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { id: "contact-1" } }), { status: 201 }));
+
+    render(<App />);
+    await screen.findByText("The Spice Route");
+    await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Test User");
+    await userEvent.type(screen.getByRole("textbox", { name: "Email" }), "test@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(await screen.findByRole("status", { name: "" })).toHaveTextContent("Your details were saved");
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/contacts"), expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ name: "Test User", email: "test@example.com" })
+    }));
+  });
 });
